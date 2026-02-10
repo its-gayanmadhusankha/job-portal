@@ -1,0 +1,45 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    
+    // Helper functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    function isOwner(userId) {
+      return request.auth.uid == userId;
+    }
+    
+    function isValidPDF() {
+      return request.resource.contentType == 'application/pdf';
+    }
+    
+    function isValidImage() {
+      return request.resource.contentType.matches('image/.*');
+    }
+    
+    function isUnder5MB() {
+      return request.resource.size < 5 * 1024 * 1024;
+    }
+    
+    function isUnder2MB() {
+      return request.resource.size < 2 * 1024 * 1024;
+    }
+    
+    // CV uploads - only PDFs, max 5MB
+    match /cvs/{userId}/{fileName} {
+      allow read: if isAuthenticated();
+      allow write: if isOwner(userId) && isValidPDF() && isUnder5MB();
+      allow delete: if isOwner(userId);
+    }
+    
+    // Company logos - only images, max 2MB
+    match /logos/{companyId}/{fileName} {
+      allow read: if true; // Public read
+      allow write: if isAuthenticated() && isValidImage() && isUnder2MB();
+      allow delete: if isAuthenticated();
+    }
+  }
+}

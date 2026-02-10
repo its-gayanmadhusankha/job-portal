@@ -1,0 +1,82 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Helper functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    function isUser(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+    
+    function getUserRole() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+    
+    function isAdmin() {
+      return isAuthenticated() && getUserRole() == 'admin';
+    }
+    
+    function isJobSeeker() {
+      return isAuthenticated() && getUserRole() == 'job_seeker';
+    }
+    
+    function isEmployer() {
+      return isAuthenticated() && getUserRole() == 'employer';
+    }
+    
+    function isApprovedEmployer() {
+      return isEmployer() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'approved';
+    }
+    
+    // Users collection
+    match /users/{userId} {
+      allow read: if isAuthenticated();
+      allow create: if isUser(userId);
+      allow update: if isUser(userId) || isAdmin();
+      allow delete: if isAdmin();
+    }
+    
+    // Companies collection
+    match /companies/{companyId} {
+      allow read: if isAuthenticated();
+      allow create: if isEmployer();
+      allow update: if isAuthenticated() && 
+        (resource.data.employerId == request.auth.uid || isAdmin());
+      allow delete: if isAdmin();
+    }
+    
+    // Jobs collection
+    match /jobs/{jobId} {
+      allow read: if true; // Public read for job listings
+      allow create: if isApprovedEmployer();
+      allow update: if isAuthenticated() && 
+        (resource.data.employerId == request.auth.uid || isAdmin());
+      allow delete: if isAdmin();
+    }
+    
+    // Applications collection
+    match /applications/{applicationId} {
+      allow read: if isAuthenticated() && 
+        (resource.data.jobSeekerId == request.auth.uid || 
+         resource.data.employerId == request.auth.uid || 
+         isAdmin());
+      allow create: if isJobSeeker() && request.auth.uid == request.resource.data.jobSeekerId;
+      allow update: if isAuthenticated() && 
+        (resource.data.jobSeekerId == request.auth.uid || 
+         resource.data.employerId == request.auth.uid || 
+         isAdmin());
+      allow delete: if isAdmin();
+    }
+    
+    // Saved Jobs collection
+    match /savedJobs/{savedJobId} {
+      allow read: if isUser(resource.data.jobSeekerId);
+      allow create: if isJobSeeker() && request.auth.uid == request.resource.data.jobSeekerId;
+      allow delete: if isUser(resource.data.jobSeekerId);
+    }
+  }
+}
